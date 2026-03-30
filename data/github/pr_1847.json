@@ -1,0 +1,8 @@
+{
+    "pr_number": 1847,
+    "repo": "acme-corp/transaction-pipeline",
+    "author": "Alex Chen",
+    "date": "2023-09-01",
+    "title": "Migrate core consumer to Go + Kafka",
+    "body": "This PR begins the migration off RabbitMQ. We rewrote the consumer microservices in Go for better concurrency. This implements Phase 1 of ADR 001. Note: We are keeping the old rabbitmq-consumer running in shadowing mode for 2 weeks."
+}
