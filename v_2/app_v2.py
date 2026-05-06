@@ -42,10 +42,10 @@ if user_question:
             results = collection.query(
                 query_texts=[user_question],
                 n_results=3,
-                where={"source": {"$in": allowed_sources}}
+                where={"source_type": {"$in": allowed_sources}}
             )
         else:
-            st.error("Please select at least one source to search!")
+            st.error("Please select at least one source_type to search!")
             st.stop()
 
         # 2. Build Context AND Citations
@@ -55,12 +55,12 @@ if user_question:
         for doc, meta in zip(results['documents'][0], results['metadatas'][0]):
             retrieved_context += f"\n\n{doc}"
             
-            # Create a nice looking citation based on the source type
-            if meta["source"] == "slack":
+            # Create a nice looking citation based on the source_type type
+            if meta["source_type"] == "slack":
                 citations.append(f"💬 Slack ({meta['channel']}) on {meta['date']}")
-            elif meta["source"] == "github":
+            elif meta["source_type"] == "github":
                 citations.append(f"🐙 GitHub (PR by {meta['author']}) on {meta['date']}")
-            elif meta["source"] == "confluence":
+            elif meta["source_type"] == "confluence":
                 citations.append(f"📄 Confluence ({meta['title']})")
 
         # 3. Prompt the LLM

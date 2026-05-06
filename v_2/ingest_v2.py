@@ -16,7 +16,7 @@ def load_github_pr(filepath):
     
     # We create a dictionary of tags that ChromaDB uses for filtering
     metadata = {
-        "source": "github",
+        "source_type": "github",
         "author": data["author"],
         "date": data["date"],
         "repo": data["repo"]
@@ -40,9 +40,9 @@ def load_slack_thread(filepath):
     for message in data["thread"]:
         text_content += f"\n{message['user']}: {message['text']}"
     
-    # TODO: Create a metadata dictionary with "source", "date", and "channel"
+    # TODO: Create a metadata dictionary with "source_type", "date", and "channel"
     metadata = {
-        "source": "slack",
+        "source_type": "slack",
         "participants": ", ".join(data["participants"]),
         "date": data["date"],
         "channel": data["channel"]
@@ -75,7 +75,7 @@ def load_confluence_doc(filepath):
         
         # Every chunk gets its own metadata dictionary attached to it!
         metadata.append({
-            "source": "confluence",
+            "source_type": "confluence",
             "title": "Architecture Decision 001" 
         })
     

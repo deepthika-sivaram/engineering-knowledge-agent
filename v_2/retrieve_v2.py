@@ -10,7 +10,7 @@ print("\n--- Searching SLACK Only ---")
 slack_results = collection.query(
     query_texts=[user_question],
     n_results=1,
-    where={"source": "slack"} # This is the magic!
+    where={"source_type": "slack"} # This is the magic!
 )
 for doc, meta in zip(slack_results["documents"][0], slack_results["metadatas"][0]):
     print(f"[{meta['date']}] {meta['channel']}:\n{doc}\n")
@@ -21,7 +21,7 @@ print("\n--- Searching GITHUB Only ---")
 github_results = collection.query(
     query_texts=[user_question],
     n_results=1,
-    where={"source": "github"}
+    where={"source_type": "github"}
 )
 for doc, meta in zip(github_results["documents"][0], github_results["metadatas"][0]):
     print(f"[Author: {meta['author']}]\n{doc}\n")

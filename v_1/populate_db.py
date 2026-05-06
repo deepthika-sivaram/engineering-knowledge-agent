@@ -1,5 +1,5 @@
 import chromadb
-from ingest_v2 import load_github_pr, load_slack_thread, load_confluence_doc
+from v2.ingest_v2 import load_github_pr, load_slack_thread, load_confluence_doc
 
 # 1. Initialize a FRESH database
 client = chromadb.PersistentClient(path="./chroma_db_v2")

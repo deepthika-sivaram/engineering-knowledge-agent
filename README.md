@@ -2,7 +2,7 @@
 
 A Retrieval-Augmented Generation (RAG) system designed to act as the institutional memory for an engineering organization. It ingests architectural decisions, documentation, and past incidents so new engineers can ask: *"Why was this built this way?"* and get grounded, cited answers.
 
-This repository tracks the incremental build of the agent from a basic RAG pipeline to a multi-source, agentic knowledge graph.
+This repository tracks the incremental build of the agent from a basic RAG pipeline to a multi-source_type, agentic knowledge graph.
 
 ---
 
@@ -44,7 +44,7 @@ We have implemented the core engine of the system using purely local vector sear
 ```bash
 # Create a virtual environment
 python -m venv .venv
-source .venv/bin/activate  # On Windows use: .venv\Scripts\activate
+source_type .venv/bin/activate  # On Windows use: .venv\Scripts\activate
 
 # Install dependencies
 pip install chromadb google-generativeai streamlit python-dotenv
@@ -75,5 +75,5 @@ This will open a browser window at `http://localhost:8501`.
 ## 📚 What's Next (Phase 2)
 Phase 1 proved the core engine works. Phase 2 will focus on:
 - **Metadata Tagging**: Tagging chunks with `author`, `date`, and `source_type` (Slack, Confluence, Jira, GitHub).
-- **Source Citations**: Modifying the UI to explicitly cite *where* the agent found the answer (e.g., `[Source: ADR-001]`).
+- **source_type Citations**: Modifying the UI to explicitly cite *where* the agent found the answer (e.g., `[source_type: ADR-001]`).
 - **Staleness Warnings**: Flagging architectural decisions that are more than 2 years old as potentially outdated.
