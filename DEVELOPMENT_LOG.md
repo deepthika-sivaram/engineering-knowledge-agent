@@ -6,6 +6,15 @@ This document complements `DESIGN.md` (which captures the current target archite
 
 ---
 
+## Project Status
+
+**Last updated:** 2026-05-27
+**Current phase:** Phase 3 complete (ingest pipeline end-to-end working).
+**Next:** Phase 4 — query interface, then evaluation harness, then quality tuning.
+**Database state:** `./chroma_db` populated with 1702 chunks across four source types (github_code: 773 · github_pr/issue: 21 · github_commit: 15 · local_doc: 893).
+
+---
+
 ## Table of Contents
 
 1. [Project Goals](#1-project-goals)
@@ -17,6 +26,7 @@ This document complements `DESIGN.md` (which captures the current target archite
 7. [Latency Analysis](#7-latency-analysis)
 8. [Implementation Status](#8-implementation-status)
 9. [Phase 4 Roadmap](#9-phase-4-roadmap)
+10. [Timeline](#10-timeline)
 
 ---
 
@@ -237,20 +247,23 @@ Every schema choice was made deliberately, with alternatives considered and reje
 
 ### 4.4 Implementation work completed in Phase 3
 
-| File | Status | Lines | Notes |
-|------|--------|-------|-------|
-| `enrichment/hashing.py` | ✅ Done | ~10 | `content_hash(text) -> str`. Tests pass. |
-| `enrichment/ids.py` | ✅ Done | ~25 | `build_chunk_id(metadata) -> str`. Eight test cases passing. Three iterations to debug a return-placement bug. |
-| `enrichment/normalize.py` | ✅ Done | ~25 | `to_iso_date(value) -> str`. Eight test cases. Refactored to four-phase shape (parse → naive-check → astimezone → format). |
-| `extractors/local_file_extractor.py` | ✅ Updated | ~40 | Schema-conformant. `local_file` → `local_doc`, added `source_id`/`url`/`date`/`title`. Collision-resistant `source_id` from relative path. |
-| `extractors/github_extractor.py` | ✅ Updated | ~120 | Three sub-functions schema-conformant. Added `source_id`, `date`, `title`, `state` (PRs), and constructed blob URLs (code). |
-| `chunkers/prose_chunker.py` | ⏭ Next | — | — |
-| `chunkers/code_chunker.py` | Pending | — | — |
-| `chunkers/structured_chunker.py` | Pending | — | — |
-| `chunkers/__init__.py` | Pending | — | Will hold the registry. |
-| `storage/chroma_writer.py` | Pending | — | Single-responsibility upsert wrapper. |
-| `config.py` | Pending | — | — |
-| `pipeline.py` | Pending | — | The orchestrator. |
+All Phase 3 components are now implemented and exercised end-to-end against `kambleakash0/event-matcher`. Phase 3 closed on **2026-05-27** with a successful pipeline run writing 1702 chunks to ChromaDB.
+
+| File | Status | Notes |
+|------|--------|-------|
+| `enrichment/hashing.py` | ✅ Done | `content_hash(text) -> str`. Tests pass. |
+| `enrichment/ids.py` | ✅ Done | `build_chunk_id(metadata) -> str`. Reads `chunk_index` (was `part_index`; renamed during end-to-end debug — see §4.5 / §4.6). |
+| `enrichment/normalize.py` | ✅ Done | `to_iso_date(value) -> str`. Eight test cases. Four-phase shape (parse → naive-check → astimezone → format). |
+| `extractors/local_file_extractor.py` | ✅ Done | Schema-conformant. `local_file` → `local_doc`, added `source_id`/`url`/`date`/`title`. Collision-resistant `source_id` from relative path. |
+| `extractors/github_extractor.py` | ✅ Done | Three sub-functions schema-conformant. Added `source_id`, `date`, `title`, `state` (PRs), and constructed blob URLs (code). |
+| `chunkers/prose_chunker.py` | ✅ Done | Section-level split via regex on `^#{1,6}\s` headers, recursive fallback to paragraphs and `hard_split`. 7 tests + real-data run pass. |
+| `chunkers/code_chunker.py` | ✅ Done | AST-based chunking via LlamaIndex `CodeSplitter`. 8-language map (.py/.js/.jsx/.ts/.tsx/.html/.css/.json). Enriched headers with file/repo/module/symbol/kind. 8 tests passing. |
+| `chunkers/structured_chunker.py` | ✅ Done | Pass-through (single chunk per document) for commits / one-record-per-source types. |
+| `chunkers/__init__.py` | ✅ Done | Registry dispatcher mapping `source_type` → chunker function. `chunk(document)` is the public entry point. |
+| `chunkers/__main__.py` | ✅ Done | Module-level test runner (`python -m chunkers`). |
+| `storage/chroma_writer.py` | ✅ Done | `upsert_chunks(chunks, collection_name, db_path) -> int`. Single-responsibility writer. |
+| `config.py` | ✅ Done | Plain-Python config: GitHub coordinates, paths, chunk sizes. |
+| `pipeline.py` | ✅ Done | Orchestrator. `main()` calls `process_source` for each of four sources. `enrich_chunks()` adds content_hash, normalized date, ID. Skip-and-log error handling. |
 
 ### 4.5 Bugs found during implementation (and what they taught)
 
@@ -265,8 +278,20 @@ The implementation exposed several real bugs in early drafts. Each is recorded h
 | Editor auto-imported `Path` from `matplotlib`, not `pathlib` | `extractors/github_extractor.py` | IDE autocomplete picked the wrong namespace | Glance at imports after autocompleting unfamiliar names. |
 | Inverted `continue` filter (kept binaries, threw away code) | `extractors/github_extractor.py` | Missing `not` keyword in guard clause | Read guard clauses out loud — "if X, skip" should match the filter intent. |
 | `.stem` called on a string | Both extractors | Forgot to wrap the string in `Path(...)` | Pathlib methods only exist on Path objects, not strings. |
+| Chroma `DuplicateIDError` on 23 IDs during first end-to-end run (2026-05-27) | `chunkers/code_chunker.py` ↔ `enrichment/ids.py` | Chunker wrote `chunk_index` to metadata; ID builder read `part_index`. Silent name mismatch → disambiguator suffix never appended → all `__module_chunk__` chunks from a single CSS/JSON/lockfile collapsed to one ID. | Cross-module contracts (here: metadata field names) need to be enforced in *one* place. Relying on every caller to spell a field correctly will fail eventually. Worth introducing a constants module or a typed schema if more such mismatches surface. |
+| `process_source` had two scope/indentation bugs (2026-05-27) | `pipeline.py` | (a) `doc_chunks` referenced after `try/except` even when the except branch had been taken → potential `NameError`. (b) Empty-chunks check sat *inside* the for-loop, causing an early `return` if the first document produced no chunks. | After try/except, only reference variables that were assigned in *both* branches. After a loop that filters items, post-loop checks belong post-loop. |
 
 These were found by tests (when present) or by running on real data. Every single one would have shipped silently if the test/run loop hadn't been part of the workflow.
+
+### 4.6 Known limitations surfaced by the first end-to-end run
+
+The first successful pipeline run (42 code docs, 15 PRs/issues, 15 commits, 1 local doc → 1702 total chunks written to Chroma) exposed a few issues that are not blocking but worth tracking:
+
+| # | Issue | Where | Impact | Proposed fix |
+|---|-------|-------|--------|--------------|
+| L1 | `.md` files in repos are dropped at the chunking stage | `github_extractor.py` labels README/CHANGELOG/etc. as `source_type="github_code"`, which routes them to `chunk_code`, which rejects `.md` because tree-sitter has no markdown grammar registered | Loss of important repo-level prose (READMEs, design notes committed alongside code). One skipped doc per run on `kambleakash0/event-matcher`; could be many on larger repos | Either (a) route `.md`/`.txt`/`.rst` files to the prose chunker by tagging them with a different `source_type` in the extractor, or (b) make the chunker registry's dispatcher inspect file extension as a secondary signal. Option (a) is the cleaner separation of concerns. |
+| L2 | Duplicate-ID bug in code chunker → ID builder field name mismatch | `chunkers/code_chunker.py` sets `chunk_index`; `enrichment/ids.py` was reading `part_index`. Files producing multiple `__module_chunk__` chunks (CSS, JSON, lockfiles) collided on ID. **Fixed in this session** — `ids.py` now reads `chunk_index`. | Was blocking — Chroma upsert failed with `DuplicateIDError` on 23 IDs. No longer blocking after fix. | Done. Cross-link: the bug taught a generalizable lesson — when multiple files share a contract (here: metadata field names), enforce the contract in one place (a constants module, or a typed schema) rather than relying on every site to spell it correctly. Worth revisiting if more such mismatches surface. |
+| L3 | `package-lock.json` and similar generated/lock files contribute noise | `github_extractor.py` ingests all permitted extensions including `.json`; lockfiles produce ~100+ `__module_chunk__` chunks of meaningless dependency data | Bloats the vector store; dilutes retrieval precision on JSON-related queries; embeds content nobody will ever want to retrieve | Add a blocklist of filename patterns (`*-lock.json`, `*.lock`, `node_modules/**`, `dist/**`, `build/**`) to the code extractor. Probably 5–10 lines. |
 
 ---
 
@@ -291,6 +316,8 @@ The flat reference of every locked decision. See sections above for full rationa
 | 13 | Error handling | Skip-and-log | 4.3 |
 | 14 | Observability | Per-stage counter prints | 4.3 |
 | 15 | Configuration | Plain Python module | 4.3 |
+| 16 | DOCX/PDF heading preservation | Deferred to Phase 4 (extractor-side `## ` injection) | 9.1 |
+| 17 | Chunk overlap | Deferred to Phase 4 (revisit after eval harness exists) | 9.1 |
 
 ---
 
@@ -375,27 +402,34 @@ Parallelism across sources (the "obvious" optimization to reach for) is intentio
 
 ## 8. Implementation Status
 
-### 8.1 Currently working
+### 8.1 Currently working (as of 2026-05-27)
 
 - Phase 1 pipeline (`app.py` + `ingest.py` + `retrieve.py` + `generate.py`) — basic RAG over a single ADR.
 - Phase 2 pipeline (`app_v2.py` + `populate_db.py` + `ingest_v2.py` + `retrieve_v2.py`) — multi-source with metadata and source filtering.
-- Three pure-function enrichment modules (`hashing.py`, `ids.py`, `normalize.py`), all tested.
-- Two updated extractors (`github_extractor.py`, `local_file_extractor.py`), both producing schema-conformant `Document` objects.
+- **Phase 3 ingest pipeline (complete):**
+  - Three pure-function enrichment modules (`hashing.py`, `ids.py`, `normalize.py`), all tested.
+  - Two extractors (`github_extractor.py`, `local_file_extractor.py`) producing schema-conformant `Document` objects.
+  - Three chunkers (`prose_chunker.py`, `code_chunker.py`, `structured_chunker.py`) + registry dispatcher (`chunkers/__init__.py`).
+  - Storage writer (`storage/chroma_writer.py`).
+  - Orchestrator (`pipeline.py`) running all four sources end-to-end.
+  - Config module (`config.py`).
+- Populated ChromaDB collection `engineering_docs` at `./chroma_db` (1702 chunks).
 
-### 8.2 Pending in Phase 3
+### 8.2 Phase 3 complete — next steps
 
-In recommended build order:
+Phase 3 ingest is done. The agreed-on sequence going forward (locked 2026-05-27):
 
-1. `chunkers/prose_chunker.py` — section-level + recursive fallback splitter.
-2. `chunkers/code_chunker.py` — AST split + enriched header.
-3. `chunkers/structured_chunker.py` — pass-through for one-record-per-source types.
-4. `chunkers/__init__.py` — registry + dispatcher.
-5. `storage/chroma_writer.py` — upsert wrapper.
-6. `config.py` — declare sources, chunk sizes, paths.
-7. `pipeline.py` — orchestrator.
-8. End-to-end run on existing data; tune.
+1. **Query interface (`query.py`)** — minimal embed-query → retrieve top-K → generate-with-Gemini path. No source filtering or fancy UI yet; just prove the read side works against the populated DB.
+2. **Inspection utility (`inspect_db.py`)** — small reusable script for spot-checking the DB state after each ingest. Likely already in flight.
+3. **Golden dataset** — 15–30 hand-written queries covering both question types (history + silo), each tagged with expected-source chunk IDs and a reference answer.
+4. **Evaluation harness (`eval.py`) using RAGAS** — runs each golden query through `query.py`, captures retrieved chunks + final answer, computes faithfulness / answer-relevance / context-precision / context-recall. Run before *and* after every meaningful change.
+5. **Tuning + Phase 4 features** — only once eval exists. Each change must move at least one metric in the right direction.
 
-### 8.3 Deferred (Phase 4)
+### 8.3 Known limitations to address
+
+See §4.6 for the full table (L1: `.md` files dropped at chunking stage; L2: duplicate-ID bug — fixed; L3: lockfiles bloating the index). All non-blocking at current scale, but worth folding into the cleanup pass before serious tuning.
+
+### 8.4 Deferred (later in Phase 4)
 
 - Image ingestion (see `DESIGN.md §13.1`).
 - Meeting transcript ingestion (Whisper / Gemini speech-to-text).
@@ -403,27 +437,37 @@ In recommended build order:
 - Staleness warnings (UI flag for chunks older than threshold).
 - Reranking (cross-encoder over top-N retrieved candidates).
 - Deletion sweeper.
-- Evaluation harness (15–20 question / expected-source pairs, replayable before/after every change).
+- Format-aware heading preservation for DOCX/PDF (see §9.1).
+- Chunk overlap (see §9.1).
 
 ---
 
 ## 9. Phase 4 Roadmap
 
-Phase 4 splits cleanly into three workstreams, prioritized by user value:
+Phase 4 splits into four workstreams. The first two (query interface, evaluation) are unconditional — every later workstream depends on them.
 
-### 9.1 Quality (highest priority)
+### 9.1 Immediate next steps (locked 2026-05-27)
 
-- **Evaluation harness.** Without it, "is this change actually helping?" is subjective. ~15–20 representative queries across both question types (history, silo).
+- **Query interface (`query.py`).** Minimal embed-query → retrieve top-K → Gemini generation. Required before any evaluation work — you can't evaluate a read path that doesn't exist.
+- **Evaluation harness (`eval.py` using RAGAS).** Hand-built golden dataset of 15–30 representative queries (mix of history and silo questions), each tagged with expected-source chunk IDs and a reference answer. Pipeline: replay each query → compute faithfulness, answer relevance, context precision, context recall. Run before and after every meaningful change.
+- **Why this comes first:** without measurement, every later "improvement" (reranking, chunk-size tuning, overlap, format-aware extraction) is a vibes-based decision. Once eval exists, every change either moves a metric or it doesn't.
+- **Eval signal split for the two question types.** History queries care more about *precision* (right doc, even just one); silo queries care more about *recall* (find all candidates, even weak matches). Track these as separate thresholds.
+
+### 9.2 Quality work (unblocked once eval exists)
+
 - **Reranking.** Adds 200–500 ms per query but materially improves precision when section-level chunks score noisy.
 - **Staleness warnings.** Surface in the UI: "this ADR is 18 months old; here's a newer chunk that contradicts it."
+- **Format-aware heading preservation for DOCX / PDF.** The Phase 3 prose chunker uses regex to detect markdown `#` headers, which works for `.md`, GitHub PR/issue bodies, and ADRs written in markdown. DOCX and PDF lose heading style information during text extraction, so the chunker falls through to paragraph-level splitting on those formats — a quality regression vs. true markdown sources. The clean fix is *extractor-side normalization*: in `local_file_extractor.py`, use `python-docx` (or `unstructured` for PDF) directly, inspect each paragraph's style, and prepend `## ` to text whose style is `Heading 1` / `Heading 2`. The output looks like markdown, the chunker stays source-agnostic, and section-level chunking works uniformly across formats. Deferred because: at current scale (one DOCX file), the regression is invisible; the extractor-level fix is a real detour into format-specific libraries; and paragraph-level chunks are still useful for retrieval. Revisit when DOCX/PDF volume grows or evaluation reveals that section-level context is materially better than paragraph-level on those sources.
+- **Chunk overlap.** The Phase 3 prose chunker produces zero-overlap chunks — each chunk is a clean slice with no shared content between neighbors. This creates *boundary amnesia*: when an idea spans the join between two chunks, neither chunk fully captures it, and similarity-based retrieval may miss the chunk containing the relevant context. Most natural-boundary splits (section, paragraph) suffer little from this because authors don't typically split ideas mid-paragraph. The exception is `hard_split` (character-based slicing for oversized paragraphs), where boundaries are arbitrary and overlap would be most beneficial. Deferred because: (1) most real data won't trigger `hard_split` at current scale; (2) without the evaluation harness, there's no way to measure whether overlap actually helps; (3) reranking often closes the same gap that overlap is meant to fix, at lower storage cost. When revisiting: `hard_split` is the cheapest place to add overlap (change the loop step from `max_chars` to `max_chars - overlap`); section/paragraph paths would need a separate extension pass. Order of operations for quality work: add reranking → tune chunk size → add overlap.
+- **Cleanups from §4.6 limitations:** route `.md` files to prose chunker (L1); blocklist lockfiles and `node_modules`/`dist`/`build` in code extractor (L3).
 
-### 9.2 New source types
+### 9.3 New source types
 
 - **Meeting transcripts.** Whisper or Gemini speech-to-text. Chunk by speaker turn with `start_ts`/`end_ts` for deep-link citations.
 - **Images.** Describe-then-embed via Gemini vision. Includes extracting embedded images from `.docx` and `.pdf`.
 - **Slack / Confluence.** Switch from JSON fixtures to real APIs.
 
-### 9.3 Silo detector
+### 9.4 Silo detector
 
 The flagship Phase 4 deliverable. Two-collection architecture:
 
@@ -439,4 +483,20 @@ The headers chosen for code chunks in Phase 3's chunker are explicitly designed 
 
 ---
 
-*Document maintained alongside `DESIGN.md`. When making new decisions during Phase 4, append rationale and trade-offs to the relevant section above so the project's reasoning stays recoverable.*
+---
+
+## 10. Timeline
+
+Backfilled where possible; specific dates exist only for milestones recorded explicitly. The earlier phases predate this dev log, so they appear as relative markers.
+
+| Date | Milestone | Notes |
+|------|-----------|-------|
+| (earlier) | Phase 1 — Basic RAG (v1) shipped | Single-ADR markdown ingest, Chroma + Sentence-Transformers + Gemini Flash + Streamlit. |
+| (earlier) | Phase 2 — Multi-source with metadata (v2) shipped | Hand-built JSON fixtures for PR/Slack/Confluence, source filtering, citations in UI. |
+| (earlier) | Phase 3 design locked | 15 schema/architecture decisions captured in `DESIGN.md`. |
+| 2026-05-27 | Phase 3 ingest pipeline complete | All chunkers, enrichment modules, writer, and orchestrator landed. First end-to-end run on `kambleakash0/event-matcher` produced 1702 chunks. Two bugs discovered + fixed during the run (duplicate-ID field mismatch in `ids.py`; scope bugs in `pipeline.process_source`). Known limitations recorded in §4.6 (`.md` routing, lockfile noise). |
+| 2026-05-27 | Phase 4 sequencing locked | Query interface → evaluation harness (RAGAS + golden dataset) → tuning. Reasoning: tuning before measurement is wasted effort. |
+
+---
+
+*Document maintained alongside `DESIGN.md`. When making new decisions during Phase 4, append rationale and trade-offs to the relevant section above so the project's reasoning stays recoverable. Add an entry to the Timeline (§10) for every milestone or material decision so the project's trajectory stays scannable.*
