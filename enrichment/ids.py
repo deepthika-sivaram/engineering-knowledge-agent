@@ -13,8 +13,8 @@ def build_chunk_id(metadata: dict) -> str:
                     chunk_id += f"_{metadata['class_name']}.{metadata['symbol_name']}"
                 else:
                     chunk_id += f"_{metadata['symbol_name']}"
-            if metadata.get('part_index'):
-                chunk_id += f"_part{metadata['part_index']}"
+            if metadata.get('chunk_index'):
+                chunk_id += f"_part{metadata['chunk_index']}"
             return chunk_id
         case 'github_commit':
             return f"{source_type}_{metadata['sha']}"
@@ -34,7 +34,7 @@ if __name__ == "__main__":
     code_no_symbolname_metadata = {"source_type": "github_code", "file_path": "src/retry/handler.py", "chunk_kind": "__module_header__"}
     assert build_chunk_id(code_no_symbolname_metadata) == "github_code_src/retry/handler.py___module_header__"
 
-    code_no_symbolname_metadata_with_part = {"source_type": "github_code", "file_path": "src/retry/handler.py", "chunk_kind": "__module_header__", "part_index": 1}
+    code_no_symbolname_metadata_with_part = {"source_type": "github_code", "file_path": "src/retry/handler.py", "chunk_kind": "__module_header__", "chunk_index": 1}
     assert build_chunk_id(code_no_symbolname_metadata_with_part) == "github_code_src/retry/handler.py___module_header___part1"
 
     code_metadata = {"source_type": "github_code", "file_path": "src/retry/handler.py", "symbol_name": "retry_webhook"}
@@ -43,7 +43,7 @@ if __name__ == "__main__":
     code_class_metadata = {"source_type": "github_code", "file_path": "src/retry/handler.py", "symbol_name": "retry_webhook", "class_name": "RetryHandler"}
     assert build_chunk_id(code_class_metadata) == "github_code_src/retry/handler.py_RetryHandler.retry_webhook"
 
-    code_part_metadata = {"source_type": "github_code", "file_path": "src/retry/handler.py", "symbol_name": "retry_webhook", "part_index": 2}
+    code_part_metadata = {"source_type": "github_code", "file_path": "src/retry/handler.py", "symbol_name": "retry_webhook", "chunk_index": 2}
     assert build_chunk_id(code_part_metadata) == "github_code_src/retry/handler.py_retry_webhook_part2"
 
     try:

@@ -10,7 +10,7 @@ load_dotenv()
 # --- 1. The Sub-Functions ---
 
 def extract_github_code(owner: str, repo: str, branch: str = "main") -> list[Document]:
-    print(f"Downloading codebase files from {owner}/{repo}...")
+    # print(f"Downloading codebase files from {owner}/{repo}...")
     github_client = GithubClient(github_token=os.getenv("GITHUB_TOKEN"))
     reader = GithubRepositoryReader(github_client=github_client, owner=owner, repo=repo, use_parser=False, verbose=False)
     
@@ -38,13 +38,13 @@ def extract_github_code(owner: str, repo: str, branch: str = "main") -> list[Doc
     return filtered_docs
 
 def extract_github_prs_and_issues(owner: str, repo: str) -> list[Document]:
-    print(f"Fetching PRs and Issues from {owner}/{repo}...")
+    # print(f"Fetching PRs and Issues from {owner}/{repo}...")
     token = os.getenv("GITHUB_TOKEN")
     headers = {"Authorization": f"token {token}"} if token else {}
     
     url = f"https://api.github.com/repos/{owner}/{repo}/issues?state=all&per_page=15"
     response = requests.get(url, headers=headers)
-    print(f"  HTTP {response.status_code} — {len(response.json()) if response.status_code == 200 else response.text[:200]}")
+    # print(f"  HTTP {response.status_code} — {len(response.json()) if response.status_code == 200 else response.text[:200]}")
     documents = []
     if response.status_code == 200:
         for item in response.json():
@@ -70,13 +70,13 @@ def extract_github_prs_and_issues(owner: str, repo: str) -> list[Document]:
     return documents
 
 def extract_github_commits(owner: str, repo: str) -> list[Document]:
-    print(f"Fetching Commits from {owner}/{repo}...")
+    # print(f"Fetching Commits from {owner}/{repo}...")
     token = os.getenv("GITHUB_TOKEN")
     headers = {"Authorization": f"token {token}"} if token else {}
     
     url = f"https://api.github.com/repos/{owner}/{repo}/commits?per_page=15"
     response = requests.get(url, headers=headers)
-    print(f"  HTTP {response.status_code} — {len(response.json()) if response.status_code == 200 else response.text[:200]}")
+    # print(f"  HTTP {response.status_code} — {len(response.json()) if response.status_code == 200 else response.text[:200]}")
     documents = []
     if response.status_code == 200:
         for commit_obj in response.json():
