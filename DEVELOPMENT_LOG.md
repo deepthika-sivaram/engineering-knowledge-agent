@@ -8,10 +8,11 @@ This document complements `DESIGN.md` (which captures the current target archite
 
 ## Project Status
 
-**Last updated:** 2026-05-27
-**Current phase:** Phase 3 complete (ingest pipeline end-to-end working).
-**Next:** Phase 4 — query interface, then evaluation harness, then quality tuning.
-**Database state:** `./chroma_db` populated with 1702 chunks across four source types (github_code: 773 · github_pr/issue: 21 · github_commit: 15 · local_doc: 893).
+**Last updated:** 2026-06-09
+**Current phase:** Phase 4 in progress — query interface (`query.py`) complete and verified end-to-end on real data.
+**Next:** Golden dataset + evaluation harness (RAGAS), then quality tuning.
+**Database state:** `./chroma_db` populated with 1702 chunks across four source types (github_code: 773 · github_pr/issue: 21 · github_commit: 15 · local_doc: 893). `local_doc` chunks are currently filtered out at query time due to known over-fragmentation issue (see §4.6 L4).
+**Active LLM:** `gemini-2.5-flash-lite` (switched from `gemini-2.5-flash` during Piece 5 debug — free-tier RPM bucket was being exhausted by rapid iteration).
 
 ---
 
@@ -292,6 +293,7 @@ The first successful pipeline run (42 code docs, 15 PRs/issues, 15 commits, 1 lo
 | L1 | `.md` files in repos are dropped at the chunking stage | `github_extractor.py` labels README/CHANGELOG/etc. as `source_type="github_code"`, which routes them to `chunk_code`, which rejects `.md` because tree-sitter has no markdown grammar registered | Loss of important repo-level prose (READMEs, design notes committed alongside code). One skipped doc per run on `kambleakash0/event-matcher`; could be many on larger repos | Either (a) route `.md`/`.txt`/`.rst` files to the prose chunker by tagging them with a different `source_type` in the extractor, or (b) make the chunker registry's dispatcher inspect file extension as a secondary signal. Option (a) is the cleaner separation of concerns. |
 | L2 | Duplicate-ID bug in code chunker → ID builder field name mismatch | `chunkers/code_chunker.py` sets `chunk_index`; `enrichment/ids.py` was reading `part_index`. Files producing multiple `__module_chunk__` chunks (CSS, JSON, lockfiles) collided on ID. **Fixed in this session** — `ids.py` now reads `chunk_index`. | Was blocking — Chroma upsert failed with `DuplicateIDError` on 23 IDs. No longer blocking after fix. | Done. Cross-link: the bug taught a generalizable lesson — when multiple files share a contract (here: metadata field names), enforce the contract in one place (a constants module, or a typed schema) rather than relying on every site to spell it correctly. Worth revisiting if more such mismatches surface. |
 | L3 | `package-lock.json` and similar generated/lock files contribute noise | `github_extractor.py` ingests all permitted extensions including `.json`; lockfiles produce ~100+ `__module_chunk__` chunks of meaningless dependency data | Bloats the vector store; dilutes retrieval precision on JSON-related queries; embeds content nobody will ever want to retrieve | Add a blocklist of filename patterns (`*-lock.json`, `*.lock`, `node_modules/**`, `dist/**`, `build/**`) to the code extractor. Probably 5–10 lines. |
+| L4 | `prose_chunker.py` over-fragments DOCX into tiny chunks (~13–25 chars each) | `SimpleDirectoryReader` extracts each paragraph from a `.docx` as a separate paragraph in the output — including 1-line headings and bullets. The prose chunker then treats each tiny paragraph as a standalone chunk. Result: 893 chunks from one document, with individual chunks like `"Match Results"` or `"matchingOrchestrator.js"`. **Confirmed by retrieval inspection 2026-06-09.** | Local docs are unusable in retrieval — tiny chunks contain no contextual signal, embed poorly, and dominate the top-K results because there are so many of them. Currently worked around by hardcoding `where={"source_type": {"$ne": "local_doc"}}` in `query.py`. | Real fix is format-aware DOCX extraction (see §9.2 — use `python-docx` directly, identify heading paragraphs by style, prepend `## ` markers so the prose chunker can do section-level splitting). Cheaper intermediate: have prose chunker merge adjacent short paragraphs into chunks of at least N characters before emitting. Either fix unblocks local docs at query time. |
 
 ---
 
@@ -496,6 +498,7 @@ Backfilled where possible; specific dates exist only for milestones recorded exp
 | (earlier) | Phase 3 design locked | 15 schema/architecture decisions captured in `DESIGN.md`. |
 | 2026-05-27 | Phase 3 ingest pipeline complete | All chunkers, enrichment modules, writer, and orchestrator landed. First end-to-end run on `kambleakash0/event-matcher` produced 1702 chunks. Two bugs discovered + fixed during the run (duplicate-ID field mismatch in `ids.py`; scope bugs in `pipeline.process_source`). Known limitations recorded in §4.6 (`.md` routing, lockfile noise). |
 | 2026-05-27 | Phase 4 sequencing locked | Query interface → evaluation harness (RAGAS + golden dataset) → tuning. Reasoning: tuning before measurement is wasted effort. |
+| 2026-06-09 | Phase 4 query interface (`query.py`) complete | Five composed functions (module-level Chroma + Gemini setup, `format_chunks`, `build_prompt`, `call_gemini`, `query`). End-to-end verified on real data: "how does the matching logic work?" returned a structured grounded answer with `[1]`–`[5]` citations mapping to actual PRs/issues/commits. Three notable discoveries during build: (1) tiny chunk problem L4 confirmed — `local_doc` retrieval returned 13–23-character fragments, worked around with metadata filter in `query()`; (2) embedding-based retrieval surfaces PR/issue/commit chunks for natural-language queries while `github_code` chunks rarely appear in top-K — supports the case for hybrid (BM25 + dense) retrieval later; (3) `gemini-2.5-flash` free-tier RPM (20) is too tight for rapid iteration, switched to `gemini-2.5-flash-lite` for a fresh, higher-limit bucket. |
 
 ---
 
